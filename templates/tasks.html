@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Ваши задачи, {{ user.username }}</h1>
+
+<div class="add-task">
+    <h2>Добавить новую задачу</h2>
+    <form method="post" action="/tasks">
+        <input type="text" name="title" placeholder="Название задачи" required>
+        <textarea name="description" placeholder="Описание (необязательно)"></textarea>
+        <input type="date" name="due_date" required>
+        <button type="submit" class="btn btn-primary">Добавить</button>
+    </form>
+</div>
+
+<div class="task-list">
+    <h2>Ваши задачи</h2>
+    {% if tasks %}
+        <ul>
+        {% for task in tasks %}
+            <li class="task-item {% if task.completed %}completed{% endif %}">
+                <div class="task-info">
+                    <strong>{{ task.title }}</strong>
+                    <span class="due-date">Срок: {{ task.due_date }}</span>
+                    <p>{{ task.description }}</p>
+                </div>
+                <div class="task-actions">
+                    <form method="post" action="/tasks/{{ task.id }}/toggle">
+                        <button type="submit" class="btn-toggle">
+                            {% if task.completed %}Вернуть{% else %}Выполнено{% endif %}
+                        </button>
+                    </form>
+                    <form method="post" action="/tasks/{{ task.id }}/delete">
+                        <button type="submit" class="btn-delete">Удалить</button>
+                    </form>
+                </div>
+            </li>
+        {% endfor %}
+        </ul>
+    {% else %}
+        <p>У вас пока нет задач. Создайте первую!</p>
+    {% endif %}
+</div>
+{% endblock %}

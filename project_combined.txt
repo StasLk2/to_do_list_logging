@@ -1,0 +1,1164 @@
+Project: to_do_list_logging
+Directory Structure:
+├── auth.py
+├── concat_proj.py
+├── crud.py
+├── database.py
+├── logging_config.py
+├── logs/
+    ├── api_errors.log
+    ├── app_errors.log
+    ├── db_errors.log
+├── main.py
+├── models.py
+├── schemas.py
+├── static/
+    ├── style.css
+├── templates/
+    ├── 404.html
+    ├── base.html
+    ├── create_user.html
+    ├── home.html
+    ├── index.html
+    ├── login.html
+    ├── register.html
+    ├── tasks.html
+    ├── user_tasks.html
+├── todo.db
+
+File Contents:
+================================================================================
+
+
+# File: auth.py
+================================================================================
+from fastapi import Request, HTTPException
+from sqlalchemy.orm import Session
+from database import get_db
+from crud import get_user_by_username
+import secrets
+
+SESSION_STORE = {}
+
+def create_session(user_id: int) -> str:
+    token = secrets.token_urlsafe(32)
+    SESSION_STORE[token] = user_id
+    return token
+
+def get_user_id_from_session(token: str) -> int | None:
+    return SESSION_STORE.get(token)
+
+def delete_session(token: str):
+    if token in SESSION_STORE:
+        del SESSION_STORE[token]
+
+def get_current_user_id(request: Request) -> int:
+    token = request.session.get("session_token")
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    user_id = get_user_id_from_session(token)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Invalid session")
+    return user_id
+--------------------------------------------------------------------------------
+
+# File: concat_proj.py
+================================================================================
+import os
+import argparse
+from pathlib import Path
+import fnmatch
+from typing import List, Set
+
+def get_file_extensions(directory: str) -> Set[str]:
+    """Get all unique file extensions in the directory."""
+    extensions = set()
+    for root, _, files in os.walk(directory):
+        for file in files:
+            ext = os.path.splitext(file)[1]
+            if ext:  # Only add non-empty extensions
+                extensions.add(ext)
+    return extensions
+
+def get_default_ignore_patterns() -> List[str]:
+    """Return common patterns to ignore across programming languages."""
+    return [
+        # Virtual Environment directories
+        '**/venv/**',         # Standard venv name
+        '**/*venv/**',        # Names like myvenv, project-venv
+        '**/env/**',          # Simple env name
+        '**/*.env/**',        # Names like project.env
+        '**/virtualenv/**',   # Full virtualenv name
+        '**/.virtualenvs/**', # Common virtualenvwrapper directory
+        '**/.venv/**',        # Hidden venv directory
+        '**/ENV/**',          # Uppercase variation
+        '**/python?env/**',   # Names like python3env, pythonenv
+        
+        # Hidden files and directories
+        '**/.*',              # All hidden files and directories
+        '**/*~',             # Backup files ending with ~
+        '**/*.~*~',          # Files like .file.~undo-tree~
+        
+        # Build and cache directories
+        '**/__pycache__/*',
+        '**/node_modules/*',
+        '**/build/*',
+        '**/dist/*',
+        '**/target/*',        # Common Java/Rust build directory
+        '**/bin/*',
+        '**/obj/*',           # Common C#/C++ build directory
+        
+        # Compiled and binary files
+        '**/*.pyc',
+        '**/*.class',
+        '**/*.o',
+        '**/*.exe',
+        '**/*.dll',
+        '**/*.so',
+        '**/*.dylib',
+        
+        # Package files
+        '**/*.jar',
+        '**/*.war',
+        '**/*.ear',
+        
+        # Compressed files
+        '**/*.zip',
+        '**/*.tar',
+        '**/*.gz',
+        '**/*.rar',
+        
+        # Editor backup files
+        '**/*~',              # Emacs/Vim backup files
+        '**/*.swp',           # Vim swap files
+        '**/*.swo',           # Vim swap files
+        '**/*.swn',           # Vim swap files
+        '**/*.bak',           # Generic backup files
+        '**/*#',              # Emacs auto-save files
+
+        # Ignore the script and its project folder
+        '**/concat_proj.py',
+        '**/concat-proj/**',
+    ]
+
+def should_include_file(file_path: str, include_patterns: List[str], ignore_patterns: List[str]) -> bool:
+    """Check if a file should be included based on patterns."""
+    # Convert file path to use forward slashes for consistent pattern matching
+    file_path = str(Path(file_path)).replace(os.sep, '/')
+    
+    # Check if the file or any of its parent directories start with a dot
+    parts = Path(file_path).parts
+    if any(part.startswith('.') for part in parts):
+        return False
+        
+    # Check if any part of the path contains 'venv' (case insensitive)
+    if any('venv' in part.lower() for part in parts):
+        return False
+        
+    # Check if the file ends with a tilde
+    if file_path.endswith('~'):
+        return False
+    
+    # First check if file matches any ignore patterns
+    for pattern in ignore_patterns:
+        if fnmatch.fnmatch(file_path, pattern):
+            return False
+    
+    # If no include patterns specified, include all non-ignored files
+    if not include_patterns:
+        return True
+    
+    # Check if file matches any include patterns
+    for pattern in include_patterns:
+        if fnmatch.fnmatch(file_path, pattern):
+            return True
+    
+    return False
+
+def get_relative_path(file_path: str, root_dir: str) -> str:
+    """Get the relative path from root directory."""
+    return os.path.relpath(file_path, root_dir)
+
+def concatenate_files(root_dir: str, output_path: str, include_patterns: List[str] = None,
+                     ignore_patterns: List[str] = None, show_structure: bool = True) -> None:
+    """
+    Concatenate files from a project directory into a single file.
+    
+    Args:
+        root_dir: Root directory of the project
+        output_path: Path for the output file
+        include_patterns: List of glob patterns for files to include
+        ignore_patterns: List of glob patterns for files to ignore
+        show_structure: Whether to show directory structure in output
+    """
+    if ignore_patterns is None:
+        ignore_patterns = get_default_ignore_patterns()
+    
+    root_dir = os.path.abspath(root_dir)
+    included_files = []
+    
+    # Collect all files that match the criteria
+    for root, _, files in os.walk(root_dir):
+        for file in files:
+            full_path = os.path.join(root, file)
+            rel_path = get_relative_path(full_path, root_dir)
+            
+            if should_include_file(rel_path, include_patterns or [], ignore_patterns):
+                included_files.append((rel_path, full_path))
+    
+    # Sort files for consistent output
+    included_files.sort()
+    
+    with open(output_path, 'w', encoding='utf-8') as outfile:
+        # Write project structure if requested
+        if show_structure:
+            outfile.write(f"Project: {os.path.basename(root_dir)}\n")
+            outfile.write("Directory Structure:\n")
+            
+            current_dirs = []
+            for rel_path, _ in included_files:
+                parts = Path(rel_path).parts
+                for i, part in enumerate(parts[:-1]):
+                    if i >= len(current_dirs):
+                        current_dirs.append(part)
+                        prefix = "    " * i
+                        outfile.write(f"{prefix}├── {part}/\n")
+                    elif current_dirs[i] != part:
+                        current_dirs[i] = part
+                        prefix = "    " * i
+                        outfile.write(f"{prefix}├── {part}/\n")
+                
+                prefix = "    " * (len(parts) - 1)
+                outfile.write(f"{prefix}├── {parts[-1]}\n")
+            
+            outfile.write("\nFile Contents:\n")
+            outfile.write("="*80 + "\n\n")
+        
+        # Write file contents
+        for rel_path, full_path in included_files:
+            try:
+                with open(full_path, 'r', encoding='utf-8') as infile:
+                    outfile.write(f"\n# File: {rel_path}\n")
+                    outfile.write("="*80 + "\n")
+                    outfile.write(infile.read())
+                    outfile.write("\n" + "-"*80 + "\n")
+            except UnicodeDecodeError:
+                outfile.write(f"\n# File: {rel_path} (binary file - contents skipped)\n")
+                outfile.write("-"*80 + "\n")
+
+def main():
+    parser = argparse.ArgumentParser(
+        description='Concatenate project files into a single file, including files from all subdirectories.',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  # Combine all files in current project (including subdirectories):
+  python concat_proj.py
+
+  # Combine only Python files from a specific project:
+  python concat_proj.py --root /path/to/project --include "**.py"
+
+  # Combine Python files from models directory:
+  python concat_proj.py --include "**/models/**.py"
+
+  # Combine multiple file types:
+  python concat_proj.py --include "**.py" "**.java" "**.c"
+
+  # See all file types in your project:
+  python concat_proj.py --list-extensions
+        """
+    )
+    parser.add_argument('--root', '-r', default='.',
+                      help='Root directory of the project (default: current directory)')
+    parser.add_argument('--output', '-o', default='project_combined.txt',
+                      help='Output file path (default: project_combined.txt)')
+    parser.add_argument('--include', '-i', nargs='*',
+                      help='Glob patterns for files to include (e.g., "**.py" "**.java")')
+    parser.add_argument('--ignore', '-x', nargs='*',
+                      help='Additional glob patterns for files to ignore')
+    parser.add_argument('--no-structure', action='store_true',
+                      help='Do not show directory structure in output')
+    parser.add_argument('--list-extensions', action='store_true',
+                      help='List all file extensions found in the project')
+    
+    args = parser.parse_args()
+    
+    if args.list_extensions:
+        extensions = get_file_extensions(args.root)
+        print("File extensions found in project:")
+        for ext in sorted(extensions):
+            print(f"  {ext}")
+        return
+    
+    # Combine default ignore patterns with user-provided ones
+    ignore_patterns = get_default_ignore_patterns()
+    if args.ignore:
+        ignore_patterns.extend(args.ignore)
+    
+    concatenate_files(
+        root_dir=args.root,
+        output_path=args.output,
+        include_patterns=args.include,
+        ignore_patterns=ignore_patterns,
+        show_structure=not args.no_structure
+    )
+    
+    print(f"Files have been combined into {args.output}")
+    if args.include:
+        print(f"Included patterns: {', '.join(args.include)}")
+
+if __name__ == '__main__':
+    main()
+
+--------------------------------------------------------------------------------
+
+# File: crud.py
+================================================================================
+from sqlalchemy.orm import Session
+from models import User, Task
+from schemas import UserCreate, TaskCreate
+from logging_config import db_logger
+from passlib.context import CryptContext
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+def hash_password(password: str) -> str:
+    return pwd_context.hash(password)
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return pwd_context.verify(plain_password, hashed_password)
+
+def get_user_by_username(db: Session, username: str):
+    try:
+        return db.query(User).filter(User.username == username).first()
+    except Exception as e:
+        db_logger.error(f"DB error in get_user_by_username: {e}", exc_info=True)
+        raise
+
+def create_user(db: Session, user: UserCreate):
+    try:
+        hashed = hash_password(user.password)
+        db_user = User(username=user.username, hashed_password=hashed)
+        db.add(db_user)
+        db.commit()
+        db.refresh(db_user)
+        return db_user
+    except Exception as e:
+        db_logger.error(f"DB error in create_user: {e}", exc_info=True)
+        db.rollback()
+        raise
+
+def authenticate_user(db: Session, username: str, password: str):
+    user = get_user_by_username(db, username)
+    if not user:
+        return None
+    if not verify_password(password, user.hashed_password):
+        return None
+    return user
+
+def get_user_tasks(db: Session, user_id: int, skip: int = 0, limit: int = 100):
+    try:
+        return db.query(Task).filter(Task.user_id == user_id).offset(skip).limit(limit).all()
+    except Exception as e:
+        db_logger.error(f"DB error in get_user_tasks: {e}", exc_info=True)
+        raise
+
+def create_task(db: Session, task: TaskCreate, user_id: int):
+    try:
+        db_task = Task(**task.dict(), user_id=user_id)
+        db.add(db_task)
+        db.commit()
+        db.refresh(db_task)
+        return db_task
+    except Exception as e:
+        db_logger.error(f"DB error in create_task: {e}", exc_info=True)
+        db.rollback()
+        raise
+
+def update_task_status(db: Session, task_id: int, completed: bool):
+    try:
+        task = db.query(Task).filter(Task.id == task_id).first()
+        if task:
+            task.completed = completed
+            db.commit()
+            db.refresh(task)
+        return task
+    except Exception as e:
+        db_logger.error(f"DB error in update_task_status: {e}", exc_info=True)
+        db.rollback()
+        raise
+
+def delete_task(db: Session, task_id: int):
+    try:
+        task = db.query(Task).filter(Task.id == task_id).first()
+        if task:
+            db.delete(task)
+            db.commit()
+        return task
+    except Exception as e:
+        db_logger.error(f"DB error in delete_task: {e}", exc_info=True)
+        db.rollback()
+        raise
+--------------------------------------------------------------------------------
+
+# File: database.py
+================================================================================
+from sqlalchemy import create_engine
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import sessionmaker
+from logging_config import db_logger
+
+SQLALCHEMY_DATABASE_URL = "sqlite:///./todo.db"
+
+try:
+    engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    Base = declarative_base()
+except Exception as e:
+    db_logger.error(f"Database connection error: {e}", exc_info=True)
+    raise
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    except Exception as e:
+        db_logger.error(f"Database session error: {e}", exc_info=True)
+        raise
+    finally:
+        db.close()
+--------------------------------------------------------------------------------
+
+# File: logging_config.py
+================================================================================
+import logging
+from logging.handlers import RotatingFileHandler
+import os
+
+os.makedirs("logs", exist_ok=True)
+
+app_logger = logging.getLogger("app")
+app_logger.setLevel(logging.ERROR)
+app_handler = RotatingFileHandler("logs/app_errors.log", maxBytes=10*1024*1024, backupCount=5)
+app_handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
+app_logger.addHandler(app_handler)
+
+db_logger = logging.getLogger("database")
+db_logger.setLevel(logging.ERROR)
+db_handler = RotatingFileHandler("logs/db_errors.log", maxBytes=10*1024*1024, backupCount=5)
+db_handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
+db_logger.addHandler(db_handler)
+
+api_logger = logging.getLogger("api")
+api_logger.setLevel(logging.ERROR)
+api_handler = RotatingFileHandler("logs/api_errors.log", maxBytes=10*1024*1024, backupCount=5)
+api_handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
+api_logger.addHandler(api_handler)
+--------------------------------------------------------------------------------
+
+# File: logs\api_errors.log
+================================================================================
+
+--------------------------------------------------------------------------------
+
+# File: logs\app_errors.log
+================================================================================
+
+--------------------------------------------------------------------------------
+
+# File: logs\db_errors.log
+================================================================================
+
+--------------------------------------------------------------------------------
+
+# File: main.py
+================================================================================
+from fastapi import FastAPI, Depends, HTTPException, Request, Form, status
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
+from datetime import date
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from starlette.middleware.sessions import SessionMiddleware
+import secrets
+
+from database import engine, Base, get_db
+from models import User as UserModel, Task as TaskModel
+from schemas import UserCreate, TaskCreate
+import crud
+from auth import create_session, get_user_id_from_session, delete_session, get_current_user_id
+from logging_config import app_logger, api_logger
+
+Base.metadata.create_all(bind=engine)
+
+app = FastAPI()
+app.add_middleware(SessionMiddleware, secret_key=secrets.token_urlsafe(32))
+
+jinja_env = Environment(
+    loader=FileSystemLoader("templates"),
+    autoescape=select_autoescape(["html", "xml"]),
+    auto_reload=True,
+    cache_size=0
+)
+
+class NoCacheTemplates:
+    def __init__(self, env):
+        self.env = env
+    def TemplateResponse(self, name: str, context: dict, status_code: int = 200):
+        template = self.env.get_template(name)
+        content = template.render(context)
+        return HTMLResponse(content=content, status_code=status_code)
+
+templates = NoCacheTemplates(jinja_env)
+
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+@app.exception_handler(404)
+async def not_found_handler(request: Request, exc: Exception):
+    api_logger.error(f"Wrong URL endpoint: {request.method} {request.url.path} - 404 Not Found")
+    return templates.TemplateResponse("404.html", {"request": request}, status_code=404)
+
+@app.middleware("http")
+async def log_404_middleware(request: Request, call_next):
+    response = await call_next(request)
+    if response.status_code == 404:
+        api_logger.error(f"Wrong URL endpoint (middleware): {request.method} {request.url.path}")
+    return response
+
+def get_authenticated(request: Request) -> bool:
+    token = request.session.get("session_token")
+    return token is not None and get_user_id_from_session(token) is not None
+
+@app.get("/", response_class=HTMLResponse)
+async def home(request: Request):
+    authenticated = get_authenticated(request)
+    return templates.TemplateResponse("home.html", {"request": request, "authenticated": authenticated})
+
+@app.get("/register", response_class=HTMLResponse)
+async def register_form(request: Request):
+    authenticated = get_authenticated(request)
+    return templates.TemplateResponse("register.html", {"request": request, "authenticated": authenticated})
+
+@app.post("/register")
+async def register(username: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)):
+    existing = crud.get_user_by_username(db, username)
+    if existing:
+        raise HTTPException(status_code=400, detail="Имя пользователя уже существует")
+    user_create = UserCreate(username=username, password=password)
+    crud.create_user(db, user_create)
+    return RedirectResponse(url="/login", status_code=303)
+
+@app.get("/login", response_class=HTMLResponse)
+async def login_form(request: Request):
+    authenticated = get_authenticated(request)
+    return templates.TemplateResponse("login.html", {"request": request, "authenticated": authenticated})
+
+@app.post("/login")
+async def login(request: Request, username: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)):
+    user = crud.authenticate_user(db, username, password)
+    if not user:
+        raise HTTPException(status_code=401, detail="Неверное имя пользователя или пароль")
+    token = create_session(user.id)
+    request.session["session_token"] = token
+    return RedirectResponse(url="/tasks", status_code=303)
+
+@app.get("/logout")
+async def logout(request: Request):
+    token = request.session.get("session_token")
+    if token:
+        delete_session(token)
+        request.session.pop("session_token", None)
+    return RedirectResponse(url="/", status_code=303)
+
+@app.get("/tasks", response_class=HTMLResponse)
+async def get_tasks(request: Request, db: Session = Depends(get_db)):
+    user_id = get_current_user_id(request)
+    user = db.query(UserModel).filter(UserModel.id == user_id).first()
+    tasks = crud.get_user_tasks(db, user_id)
+    authenticated = True
+    return templates.TemplateResponse("tasks.html", {"request": request, "user": user, "tasks": tasks, "authenticated": authenticated})
+
+@app.post("/tasks", response_class=RedirectResponse)
+async def create_task(
+    request: Request,
+    title: str = Form(...),
+    description: str = Form(""),
+    due_date: str = Form(...),
+    db: Session = Depends(get_db)
+):
+    user_id = get_current_user_id(request)
+    try:
+        due_date_obj = date.fromisoformat(due_date)
+    except ValueError as e:
+        api_logger.error(f"Incorrect date format: {due_date} - {e}", exc_info=True)
+        raise HTTPException(status_code=422, detail="Неверный формат даты")
+    if not title or len(title) < 1:
+        api_logger.error("Empty title")
+        raise HTTPException(status_code=422, detail="Название задачи не может быть пустым")
+    task_create = TaskCreate(title=title, description=description, due_date=due_date_obj)
+    crud.create_task(db, task_create, user_id)
+    return RedirectResponse(url="/tasks", status_code=303)
+
+@app.post("/tasks/{task_id}/toggle", response_class=RedirectResponse)
+async def toggle_task(request: Request, task_id: int, db: Session = Depends(get_db)):
+    user_id = get_current_user_id(request)
+    task = db.query(TaskModel).filter(TaskModel.id == task_id, TaskModel.user_id == user_id).first()
+    if not task:
+        raise HTTPException(status_code=404, detail="Задача не найдена")
+    crud.update_task_status(db, task_id, not task.completed)
+    return RedirectResponse(url="/tasks", status_code=303)
+
+@app.post("/tasks/{task_id}/delete", response_class=RedirectResponse)
+async def delete_task(request: Request, task_id: int, db: Session = Depends(get_db)):
+    user_id = get_current_user_id(request)
+    task = db.query(TaskModel).filter(TaskModel.id == task_id, TaskModel.user_id == user_id).first()
+    if not task:
+        raise HTTPException(status_code=404, detail="Задача не найдена")
+    crud.delete_task(db, task_id)
+    return RedirectResponse(url="/tasks", status_code=303)
+--------------------------------------------------------------------------------
+
+# File: models.py
+================================================================================
+from sqlalchemy import Column, Integer, String, Boolean, Date, ForeignKey
+from sqlalchemy.orm import relationship
+from database import Base
+
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String, unique=True, index=True, nullable=False)
+    hashed_password = Column(String, nullable=False)
+    tasks = relationship("Task", back_populates="owner", cascade="all, delete-orphan")
+
+class Task(Base):
+    __tablename__ = "tasks"
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String, nullable=False)
+    description = Column(String, default="")
+    due_date = Column(Date, nullable=False)
+    completed = Column(Boolean, default=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    owner = relationship("User", back_populates="tasks")
+--------------------------------------------------------------------------------
+
+# File: schemas.py
+================================================================================
+from pydantic import BaseModel, Field
+from datetime import date
+from typing import Optional
+
+class UserBase(BaseModel):
+    username: str
+
+class UserCreate(UserBase):
+    password: str
+
+class UserLogin(BaseModel):
+    username: str
+    password: str
+
+class UserResponse(UserBase):
+    id: int
+    class Config:
+        from_attributes = True
+
+class TaskBase(BaseModel):
+    title: str = Field(..., min_length=1, max_length=100)
+    description: Optional[str] = Field(None, max_length=500)
+    due_date: date
+    completed: bool = False
+
+class TaskCreate(TaskBase):
+    pass
+
+class TaskUpdate(BaseModel):
+    completed: bool
+
+class TaskResponse(TaskBase):
+    id: int
+    user_id: int
+    class Config:
+        from_attributes = True
+--------------------------------------------------------------------------------
+
+# File: static\style.css
+================================================================================
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    min-height: 100vh;
+    color: #333;
+}
+
+nav {
+    background: rgba(255,255,255,0.95);
+    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+}
+
+.nav-container {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 1rem 2rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.brand {
+    font-size: 1.5rem;
+    font-weight: bold;
+    color: #667eea;
+    text-decoration: none;
+}
+
+.nav-links a {
+    margin-left: 1.5rem;
+    text-decoration: none;
+    color: #555;
+    transition: color 0.3s;
+}
+
+.nav-links a:hover {
+    color: #667eea;
+}
+
+.container {
+    max-width: 1000px;
+    margin: 2rem auto;
+    padding: 2rem;
+    background: white;
+    border-radius: 20px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+}
+
+.hero {
+    text-align: center;
+    padding: 3rem 1rem;
+}
+
+.hero h1 {
+    font-size: 2.5rem;
+    color: #667eea;
+    margin-bottom: 1rem;
+}
+
+.hero p {
+    font-size: 1.2rem;
+    color: #666;
+    margin-bottom: 2rem;
+}
+
+.btn {
+    display: inline-block;
+    padding: 0.8rem 1.8rem;
+    margin: 0.5rem;
+    border-radius: 50px;
+    text-decoration: none;
+    font-weight: bold;
+    transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.btn-primary {
+    background: #667eea;
+    color: white;
+    border: none;
+}
+
+.btn-primary:hover {
+    background: #5a67d8;
+    transform: translateY(-2px);
+    box-shadow: 0 5px 15px rgba(102,126,234,0.4);
+}
+
+.btn-secondary {
+    background: #48bb78;
+    color: white;
+}
+
+.btn-secondary:hover {
+    background: #38a169;
+    transform: translateY(-2px);
+}
+
+.auth-form {
+    max-width: 400px;
+    margin: 0 auto;
+    padding: 2rem;
+    background: #f9f9f9;
+    border-radius: 15px;
+}
+
+.auth-form h2 {
+    text-align: center;
+    margin-bottom: 1.5rem;
+    color: #667eea;
+}
+
+.auth-form label {
+    display: block;
+    margin: 0.5rem 0 0.2rem;
+    font-weight: bold;
+}
+
+.auth-form input {
+    width: 100%;
+    padding: 0.8rem;
+    margin-bottom: 1rem;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+}
+
+.auth-form button {
+    width: 100%;
+    cursor: pointer;
+}
+
+.auth-form p {
+    text-align: center;
+    margin-top: 1rem;
+}
+
+.add-task {
+    background: #f0f4ff;
+    padding: 1.5rem;
+    border-radius: 15px;
+    margin-bottom: 2rem;
+}
+
+.add-task input, .add-task textarea, .add-task input[type="date"] {
+    width: 100%;
+    padding: 0.8rem;
+    margin-bottom: 1rem;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    font-family: inherit;
+}
+
+.add-task textarea {
+    min-height: 80px;
+    resize: vertical;
+}
+
+.task-list ul {
+    list-style: none;
+}
+
+.task-item {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 1rem;
+    margin-bottom: 1rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    transition: box-shadow 0.2s;
+}
+
+.task-item:hover {
+    box-shadow: 0 5px 15px rgba(0,0,0,0.05);
+}
+
+.task-item.completed {
+    opacity: 0.7;
+    background: #f0fff4;
+}
+
+.task-info strong {
+    font-size: 1.1rem;
+    color: #2d3748;
+}
+
+.due-date {
+    display: inline-block;
+    margin-left: 1rem;
+    font-size: 0.85rem;
+    color: #718096;
+}
+
+.task-info p {
+    margin-top: 0.5rem;
+    color: #4a5568;
+}
+
+.task-actions {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.task-actions button {
+    padding: 0.5rem 1rem;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: bold;
+    transition: background 0.2s;
+}
+
+.btn-toggle {
+    background: #edf2f7;
+    color: #2d3748;
+}
+
+.btn-toggle:hover {
+    background: #cbd5e0;
+}
+
+.btn-delete {
+    background: #fed7d7;
+    color: #c53030;
+}
+
+.btn-delete:hover {
+    background: #feb2b2;
+}
+
+.error-page {
+    text-align: center;
+    padding: 3rem;
+}
+
+.error-page h1 {
+    font-size: 3rem;
+    color: #e53e3e;
+    margin-bottom: 1rem;
+}
+
+@media (max-width: 768px) {
+    .container {
+        margin: 1rem;
+        padding: 1rem;
+    }
+    .task-item {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+    .task-actions {
+        margin-top: 0.8rem;
+        width: 100%;
+        justify-content: flex-end;
+    }
+}
+--------------------------------------------------------------------------------
+
+# File: templates\404.html
+================================================================================
+{% extends "base.html" %}
+{% block content %}
+<div class="error-page">
+    <h1>404 - Страница не найдена</h1>
+    <p>Запрашиваемая страница не существует.</p>
+    <a href="/" class="btn btn-primary">На главную</a>
+</div>
+{% endblock %}
+--------------------------------------------------------------------------------
+
+# File: templates\base.html
+================================================================================
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>To Do List</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <nav>
+        <div class="nav-container">
+            <a href="/" class="brand">✅ To Do List</a>
+            <div class="nav-links">
+                {% if authenticated %}
+                    <span>Привет!</span>
+                    <a href="/tasks">Мои задачи</a>
+                    <a href="/logout">Выйти</a>
+                {% else %}
+                    <a href="/login">Вход</a>
+                    <a href="/register">Регистрация</a>
+                {% endif %}
+            </div>
+        </div>
+    </nav>
+    <div class="container">
+        {% block content %}{% endblock %}
+    </div>
+</body>
+</html>
+--------------------------------------------------------------------------------
+
+# File: templates\create_user.html
+================================================================================
+{% extends "base.html" %}
+{% block content %}
+<h1>Create new user</h1>
+<form method="post" action="/users">
+    <label>Username: <input type="text" name="username" required></label><br>
+    <button type="submit">Create</button>
+</form>
+<a href="/">Cancel</a>
+{% endblock %}
+--------------------------------------------------------------------------------
+
+# File: templates\home.html
+================================================================================
+{% extends "base.html" %}
+{% block content %}
+<div class="hero">
+    <h1>Организуйте свои задачи</h1>
+    <p>Планируйте, выполняйте, достигайте целей</p>
+    {% if not authenticated %}
+        <a href="/register" class="btn btn-primary">Начать</a>
+        <a href="/login" class="btn btn-secondary">Вход</a>
+    {% else %}
+        <a href="/tasks" class="btn btn-primary">Мои задачи</a>
+    {% endif %}
+</div>
+{% endblock %}
+--------------------------------------------------------------------------------
+
+# File: templates\index.html
+================================================================================
+{% extends "base.html" %}
+{% block content %}
+<h1>Users</h1>
+<ul>
+    {% for user in users %}
+    <li><a href="/users/{{ user.id }}/tasks">{{ user.username }}</a></li>
+    {% endfor %}
+</ul>
+<a href="/users/create">Create new user</a>
+{% endblock %}
+--------------------------------------------------------------------------------
+
+# File: templates\login.html
+================================================================================
+{% extends "base.html" %}
+{% block content %}
+<div class="auth-form">
+    <h2>Вход</h2>
+    <form method="post" action="/login">
+        <label>Имя пользователя</label>
+        <input type="text" name="username" required>
+        <label>Пароль</label>
+        <input type="password" name="password" required>
+        <button type="submit" class="btn btn-primary">Войти</button>
+    </form>
+    <p>Нет аккаунта? <a href="/register">Зарегистрироваться</a></p>
+</div>
+{% endblock %}
+--------------------------------------------------------------------------------
+
+# File: templates\register.html
+================================================================================
+{% extends "base.html" %}
+{% block content %}
+<div class="auth-form">
+    <h2>Регистрация</h2>
+    <form method="post" action="/register">
+        <label>Имя пользователя</label>
+        <input type="text" name="username" required>
+        <label>Пароль</label>
+        <input type="password" name="password" required>
+        <button type="submit" class="btn btn-primary">Зарегистрироваться</button>
+    </form>
+    <p>Уже есть аккаунт? <a href="/login">Войти</a></p>
+</div>
+{% endblock %}
+--------------------------------------------------------------------------------
+
+# File: templates\tasks.html
+================================================================================
+{% extends "base.html" %}
+{% block content %}
+<h1>Ваши задачи, {{ user.username }}</h1>
+
+<div class="add-task">
+    <h2>Добавить новую задачу</h2>
+    <form method="post" action="/tasks">
+        <input type="text" name="title" placeholder="Название задачи" required>
+        <textarea name="description" placeholder="Описание (необязательно)"></textarea>
+        <input type="date" name="due_date" required>
+        <button type="submit" class="btn btn-primary">Добавить</button>
+    </form>
+</div>
+
+<div class="task-list">
+    <h2>Ваши задачи</h2>
+    {% if tasks %}
+        <ul>
+        {% for task in tasks %}
+            <li class="task-item {% if task.completed %}completed{% endif %}">
+                <div class="task-info">
+                    <strong>{{ task.title }}</strong>
+                    <span class="due-date">Срок: {{ task.due_date }}</span>
+                    <p>{{ task.description }}</p>
+                </div>
+                <div class="task-actions">
+                    <form method="post" action="/tasks/{{ task.id }}/toggle">
+                        <button type="submit" class="btn-toggle">
+                            {% if task.completed %}Вернуть{% else %}Выполнено{% endif %}
+                        </button>
+                    </form>
+                    <form method="post" action="/tasks/{{ task.id }}/delete">
+                        <button type="submit" class="btn-delete">Удалить</button>
+                    </form>
+                </div>
+            </li>
+        {% endfor %}
+        </ul>
+    {% else %}
+        <p>У вас пока нет задач. Создайте первую!</p>
+    {% endif %}
+</div>
+{% endblock %}
+--------------------------------------------------------------------------------
+
+# File: templates\user_tasks.html
+================================================================================
+{% extends "base.html" %}
+{% block content %}
+<h1>Tasks for {{ user.username }}</h1>
+<h2>Add new task</h2>
+<form method="post" action="/users/{{ user.id }}/tasks">
+    <label>Title: <input type="text" name="title" required></label><br>
+    <label>Description: <textarea name="description"></textarea></label><br>
+    <label>Due date: <input type="date" name="due_date" required></label><br>
+    <button type="submit">Add task</button>
+</form>
+<h2>Current tasks</h2>
+<ul>
+    {% for task in tasks %}
+    <li>
+        <strong>{{ task.title }}</strong> - due {{ task.due_date }}<br>
+        {{ task.description }}<br>
+        Status: {% if task.completed %}Completed{% else %}Pending{% endif %}<br>
+        <form method="post" action="/tasks/{{ task.id }}/toggle" style="display:inline">
+            <input type="hidden" name="referer" value="/users/{{ user.id }}/tasks">
+            <button type="submit">Mark {% if task.completed %}incomplete{% else %}complete{% endif %}</button>
+        </form>
+        <form method="post" action="/tasks/{{ task.id }}/delete" style="display:inline">
+            <input type="hidden" name="referer" value="/users/{{ user.id }}/tasks">
+            <button type="submit">Delete</button>
+        </form>
+    </li>
+    {% endfor %}
+</ul>
+<a href="/">Back to users</a>
+{% endblock %}
+--------------------------------------------------------------------------------
+
+# File: todo.db
+================================================================================
+
+# File: todo.db (binary file - contents skipped)
+--------------------------------------------------------------------------------

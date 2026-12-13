@@ -1,0 +1,12 @@
+2026-04-07 15:04:35,897 - api - ERROR - Incorrect date format: sajnsrpgj - Invalid isoformat string: 'sajnsrpgj'
+Traceback (most recent call last):
+  File "C:\Users\stasl\PycharmProjects\to_do_list_logging\main.py", line 116, in create_task
+    due_date_obj = date.fromisoformat(due_date)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: Invalid isoformat string: 'sajnsrpgj'
+2026-04-07 15:05:14,435 - api - ERROR - Wrong URL endpoint: GET /.well-known/appspecific/com.chrome.devtools.json - 404 Not Found
+2026-04-07 15:05:14,438 - api - ERROR - Wrong URL endpoint (middleware): GET /.well-known/appspecific/com.chrome.devtools.json
+2026-04-07 15:05:35,390 - api - ERROR - Wrong URL endpoint: POST /zalupa - 404 Not Found
+2026-04-07 15:05:35,407 - api - ERROR - Wrong URL endpoint (middleware): POST /zalupa
+2026-04-07 15:05:53,809 - api - ERROR - Wrong URL endpoint: GET /.well-known/appspecific/com.chrome.devtools.json - 404 Not Found
+2026-04-07 15:05:53,812 - api - ERROR - Wrong URL endpoint (middleware): GET /.well-known/appspecific/com.chrome.devtools.json

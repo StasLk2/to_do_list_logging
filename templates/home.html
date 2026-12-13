@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hero">
+    <h1>Организуйте свои задачи</h1>
+    <p>Планируйте, выполняйте, достигайте целей</p>
+    {% if not authenticated %}
+        <a href="/register" class="btn btn-primary">Начать</a>
+        <a href="/login" class="btn btn-secondary">Вход</a>
+    {% else %}
+        <a href="/tasks" class="btn btn-primary">Мои задачи</a>
+    {% endif %}
+</div>
+{% endblock %}
